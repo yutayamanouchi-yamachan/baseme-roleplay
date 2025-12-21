@@ -1,0 +1,52 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  scenarioId   String
+  personaId    String
+  systemPrompt String
+  createdAt    DateTime @default(now())
+  endedAt      DateTime?
+
+  messages     ConversationMessage[]
+  evaluation   Evaluation?
+
+  @@index([scenarioId])
+  @@index([personaId])
+}
+
+model ConversationMessage {
+  id        String   @id @default(cuid())
+  sessionId String
+  role      String
+  content   String
+  timestamp DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model Evaluation {
+  id           String   @id @default(cuid())
+  sessionId    String   @unique
+  totalScore   Int
+  breakdown    Json
+  strengths    Json
+  improvements Json
+  nextFocus    String
+  rawContent   String?
+  createdAt    DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+
