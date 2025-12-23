@@ -8,6 +8,7 @@ interface VoiceInterfaceProps {
   isSpeaking: boolean;
   onToggleRecording: () => void;
   subtitle: string;
+  userSubtitle?: string;
   personaName: string;
   personaIcon: string;
   isMicSupported: boolean;
@@ -19,6 +20,7 @@ export default function VoiceInterface({
   isSpeaking,
   onToggleRecording,
   subtitle,
+  userSubtitle,
   personaName,
   personaIcon,
   isMicSupported,
@@ -79,13 +81,25 @@ export default function VoiceInterface({
       </p>
 
       {/* 字幕 */}
-      <div className="subtitle-container min-h-[160px] w-full animate-slide-up">
-        <p className="subtitle-text">
-          {displayedText || '...'}
-          {isTyping && (
-            <span className="inline-block w-0.5 h-6 bg-white/80 ml-1 animate-pulse" />
-          )}
-        </p>
+      <div className="w-full space-y-3 animate-slide-up">
+        {/* あなた（営業）側 */}
+        {typeof userSubtitle === 'string' && userSubtitle.trim().length > 0 && (
+          <div className="subtitle-container min-h-[72px] w-full">
+            <p className="text-xs text-white/50 mb-1">あなた（BaseMe営業）</p>
+            <p className="subtitle-text">{userSubtitle}</p>
+          </div>
+        )}
+
+        {/* AI（顧客役）側 */}
+        <div className="subtitle-container min-h-[160px] w-full">
+          <p className="text-xs text-white/50 mb-1">AI（顧客役）</p>
+          <p className="subtitle-text">
+            {displayedText || '...'}
+            {isTyping && (
+              <span className="inline-block w-0.5 h-6 bg-white/80 ml-1 animate-pulse" />
+            )}
+          </p>
+        </div>
       </div>
 
       {/* 波形 */}

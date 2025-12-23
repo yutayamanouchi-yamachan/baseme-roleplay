@@ -11,6 +11,7 @@ export default function RoleplayPage() {
   const router = useRouter();
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [currentSubtitle, setCurrentSubtitle] = useState('');
+  const [currentUserSubtitle, setCurrentUserSubtitle] = useState('');
   const [elapsedTime, setElapsedTime] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -27,6 +28,10 @@ export default function RoleplayPage() {
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const assistantFinalizeTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastCommittedAssistantTextRef = useRef<string>('');
+  const userFinalizeTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingUserCommitRef = useRef(false);
+  const latestUserTranscriptRef = useRef<string>('');
+  const lastCommittedUserTextRef = useRef<string>('');
 
   // シナリオまたはペルソナが選択されていない場合はリダイレクト
   useEffect(() => {
@@ -70,6 +75,40 @@ export default function RoleplayPage() {
     [addMessage]
   );
 
+  const commitUserUtterance = useCallback(() => {
+    const text = latestUserTranscriptRef.current.trim();
+    const content = text.length > 0 ? text : '（音声入力）';
+    if (content && content !== lastCommittedUserTextRef.current) {
+      addMessage({
+        role: 'user',
+        content,
+        timestamp: new Date(),
+      });
+      lastCommittedUserTextRef.current = content;
+    }
+    pendingUserCommitRef.current = false;
+  }, [addMessage]);
+
+  const scheduleCommitUserUtterance = useCallback(() => {
+    if (!pendingUserCommitRef.current) return;
+    if (userFinalizeTimerRef.current) {
+      clearTimeout(userFinalizeTimerRef.current);
+    }
+    userFinalizeTimerRef.current = setTimeout(() => {
+      commitUserUtterance();
+    }, 900);
+  }, [commitUserUtterance]);
+
+  const handleUserTranscript = useCallback(
+    (text: string) => {
+      latestUserTranscriptRef.current = text;
+      setCurrentUserSubtitle(text);
+      // 録音停止後の最終文字起こしを待つ（pendingの場合のみコミットを遅延）
+      scheduleCommitUserUtterance();
+    },
+    [scheduleCommitUserUtterance],
+  );
+
   const handleRealtimeError = useCallback((msg: string) => {
     setErrorMessage(msg);
   }, []);
@@ -86,6 +125,7 @@ export default function RoleplayPage() {
     persona: persona?.id ?? '',
     salesPersona: salesPersona,
     onTranscript: handleAssistantTranscript,
+    onUserTranscript: handleUserTranscript,
     onAudioActivity: (active) => {
       setIsSpeaking(active);
     },
@@ -108,13 +148,9 @@ export default function RoleplayPage() {
     setErrorMessage(null);
 
     if (isTalking) {
+      pendingUserCommitRef.current = true;
       stopTalking();
-      // Best-effort: we don't have user transcript yet, so store a placeholder.
-      addMessage({
-        role: 'user',
-        content: '（音声入力）',
-        timestamp: new Date(),
-      });
+      scheduleCommitUserUtterance();
       return;
     }
 
@@ -127,6 +163,15 @@ export default function RoleplayPage() {
       }
     }
 
+    // 新しい発話開始
+    pendingUserCommitRef.current = false;
+    latestUserTranscriptRef.current = '';
+    setCurrentUserSubtitle('');
+    if (userFinalizeTimerRef.current) {
+      clearTimeout(userFinalizeTimerRef.current);
+      userFinalizeTimerRef.current = null;
+    }
+
     void startTalking();
   }, [
     isEvaluating,
@@ -134,7 +179,7 @@ export default function RoleplayPage() {
     persona,
     isTalking,
     stopTalking,
-    addMessage,
+    scheduleCommitUserUtterance,
     startTalking,
   ]);
 
@@ -203,6 +248,9 @@ export default function RoleplayPage() {
       try {
         if (assistantFinalizeTimerRef.current) {
           clearTimeout(assistantFinalizeTimerRef.current);
+        }
+        if (userFinalizeTimerRef.current) {
+          clearTimeout(userFinalizeTimerRef.current);
         }
       } catch {
         // ignore
@@ -292,6 +340,7 @@ export default function RoleplayPage() {
           isSpeaking={isSpeaking}
           onToggleRecording={handleToggleRecording}
           subtitle={currentSubtitle}
+          userSubtitle={isTalking ? currentUserSubtitle : ''}
           personaName={`${persona.displayName}（顧客役）`}
           personaIcon={persona.icon}
           isMicSupported={micSupport.supported}

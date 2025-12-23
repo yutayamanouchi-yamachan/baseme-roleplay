@@ -4,8 +4,10 @@ import { getScenarioById } from '@/data/scenarios';
 import { getPersonaById } from '@/data/personas';
 import { ConversationMessage, EvaluationResult } from '@/types';
 
+export const runtime = 'nodejs';
+
 export async function POST(request: Request) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
 
   if (!apiKey) {
     return NextResponse.json(

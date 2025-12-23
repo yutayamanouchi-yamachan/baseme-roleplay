@@ -628,6 +628,27 @@ export class RealtimeClient {
     return false;
   }
 
+  private shouldDispatchTranscript(payload: RealtimeEvent): boolean {
+    const record = payload as Record<string, unknown>;
+    const type = record['type'];
+    if (typeof type === 'string') {
+      // assistant / user transcripts
+      if (type.includes('transcript')) return true;
+      if (type.includes('transcription')) return true;
+    }
+    // Some events carry transcript text as a field or inside delta (conversation.updated)
+    if ('transcript' in record) return true;
+    if ('transcription' in record) return true;
+    const delta = record['delta'];
+    if (delta && typeof delta === 'object') {
+      const deltaRecord = delta as Record<string, unknown>;
+      if (typeof deltaRecord.transcript === 'string' && deltaRecord.transcript.length > 0) return true;
+      if (typeof deltaRecord.transcription === 'string' && deltaRecord.transcription.length > 0)
+        return true;
+    }
+    return false;
+  }
+
   private handleDataChannelMessage(event: MessageEvent<string>) {
     try {
       const payload = JSON.parse(event.data) as RealtimeEvent;
@@ -640,7 +661,7 @@ export class RealtimeClient {
         this.callbacks.onToolCall?.(payload);
       }
 
-      if (payload.type?.includes('transcript') || 'transcript' in payload) {
+      if (this.shouldDispatchTranscript(payload)) {
         this.callbacks.onTranscript?.(payload);
       }
     } catch (error) {

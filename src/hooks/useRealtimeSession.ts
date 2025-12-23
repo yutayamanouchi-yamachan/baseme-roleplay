@@ -4,6 +4,63 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import type { ConnectionState, RealtimeEvent } from '@/lib/openai-realtime';
 import { RealtimeClient } from '@/lib/openai-realtime';
 
+function extractErrorText(details: unknown): string | null {
+  if (!details) return null;
+  if (typeof details === 'string') return details;
+  if (typeof details !== 'object') return null;
+  const record = details as Record<string, unknown>;
+  // Prefer nested details when present (e.g. our API returns { error, details, status })
+  if ('details' in record) {
+    const nested = extractErrorText(record.details);
+    if (nested) return nested;
+  }
+
+  // Common OpenAI error payload: { error: { message, type, ... } }
+  if ('error' in record && record.error && typeof record.error === 'object') {
+    const openaiErr = record.error as Record<string, unknown>;
+    if (typeof openaiErr.message === 'string' && openaiErr.message.trim().length > 0) {
+      return openaiErr.message;
+    }
+  }
+
+  if (typeof record.error === 'string' && record.error.trim().length > 0) return record.error;
+  if (typeof record.message === 'string' && record.message.trim().length > 0) return record.message;
+  try {
+    const json = JSON.stringify(details);
+    return json.length > 0 ? json : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatRealtimeError(err: unknown): string {
+  if (!(err instanceof Error)) {
+    return 'Realtime接続に失敗しました。';
+  }
+
+  const record = err as Error & { status?: unknown; details?: unknown };
+  const status = typeof record.status === 'number' ? record.status : null;
+  const detailsText = extractErrorText(record.details);
+
+  let headline = 'Realtime接続に失敗しました。';
+  if (typeof err.message === 'string' && err.message.trim().length > 0) {
+    if (err.message.includes('Failed to create realtime session')) {
+      headline = 'Realtimeセッションの作成に失敗しました。';
+    } else if (err.message.includes('Realtime WebRTC negotiation failed')) {
+      headline = 'Realtime WebRTCの接続交渉に失敗しました。';
+    } else if (err.message.includes('missing a client secret')) {
+      headline = 'Realtimeセッションのレスポンスに client secret が含まれていません。';
+    } else {
+      headline = err.message;
+    }
+  }
+
+  const parts: string[] = [headline];
+  if (status !== null) parts.push(`status:${status}`);
+  if (detailsText) parts.push(`details:${detailsText}`);
+  return parts.join(' / ');
+}
+
 interface UseRealtimeSessionOptions {
   /**
    * 互換のため残しているが、WebRTC直結方式では未使用
@@ -21,6 +78,10 @@ interface UseRealtimeSessionOptions {
    */
   instructions?: string;
   onTranscript?: (text: string) => void;
+  /**
+   * ユーザー（営業）側の入力音声の文字起こし（Realtime input_audio_transcription）
+   */
+  onUserTranscript?: (text: string) => void;
   onError?: (error: string) => void;
   onConnectionChange?: (connected: boolean) => void;
   onAudioActivity?: (active: boolean) => void;
@@ -37,12 +98,32 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
   const [latency, setLatency] = useState<number | null>(null);
   const clientRef = useRef<RealtimeClient | null>(null);
   const transcriptRef = useRef<string>('');
+  const userTranscriptRef = useRef<string>('');
+  const onConnectionChangeRef = useRef<UseRealtimeSessionOptions['onConnectionChange']>(
+    options.onConnectionChange,
+  );
+  const onUserTranscriptRef = useRef<UseRealtimeSessionOptions['onUserTranscript']>(
+    options.onUserTranscript,
+  );
   const disableTurnDetectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
 
+  useEffect(() => {
+    onConnectionChangeRef.current = options.onConnectionChange;
+  }, [options.onConnectionChange]);
+
+  useEffect(() => {
+    onUserTranscriptRef.current = options.onUserTranscript;
+  }, [options.onUserTranscript]);
+
   const resetTranscript = useCallback(() => {
     transcriptRef.current = '';
+  }, []);
+
+  const resetUserTranscript = useCallback(() => {
+    userTranscriptRef.current = '';
+    onUserTranscriptRef.current?.('');
   }, []);
 
   const appendTranscriptDelta = useCallback(
@@ -54,6 +135,18 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
     [options],
   );
 
+  const setUserTranscript = useCallback((text: unknown) => {
+    if (typeof text !== 'string') return;
+    userTranscriptRef.current = text;
+    onUserTranscriptRef.current?.(userTranscriptRef.current);
+  }, []);
+
+  const appendUserTranscriptDelta = useCallback((delta: unknown) => {
+    if (typeof delta !== 'string' || delta.length === 0) return;
+    userTranscriptRef.current += delta;
+    onUserTranscriptRef.current?.(userTranscriptRef.current);
+  }, []);
+
   const handleResponse = useCallback(
     (event: RealtimeEvent) => {
       const type = event?.type;
@@ -63,7 +156,7 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
       }
       // テキスト出力が有効な場合はここで拾う（output_text.delta は transcript 判定に引っかからない）
       if (type === 'response.output_text.delta') {
-        appendTranscriptDelta((event as any)?.delta);
+        appendTranscriptDelta(event.delta);
       }
     },
     [appendTranscriptDelta, resetTranscript],
@@ -76,10 +169,63 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
         type === 'response.output_audio_transcript.delta' ||
         type === 'response.audio_transcript.delta'
       ) {
-        appendTranscriptDelta((event as any)?.delta);
+        appendTranscriptDelta(event.delta);
+        return;
+      }
+
+      // Some server event shapes (e.g. conversation.updated) carry transcript text inside `delta`
+      if (event.delta && typeof event.delta === 'object') {
+        const deltaRecord = event.delta as Record<string, unknown>;
+        const deltaTranscript =
+          (deltaRecord.transcript as unknown) ?? (deltaRecord.transcription as unknown);
+        if (typeof deltaTranscript === 'string' && deltaTranscript.length > 0) {
+          const role = (event as unknown as { item?: { role?: unknown } })?.item?.role;
+          if (role === 'assistant') {
+            appendTranscriptDelta(deltaTranscript);
+            return;
+          }
+          if (role === 'user') {
+            appendUserTranscriptDelta(deltaTranscript);
+            return;
+          }
+        }
+      }
+
+      // User input transcription events
+      if (typeof type === 'string') {
+        const looksLikeUserTranscription =
+          type.includes('input_audio_transcription') ||
+          type.includes('input_audio_transcript') ||
+          (type.includes('transcription') && !type.startsWith('response.'));
+        if (looksLikeUserTranscription) {
+          const record = event as unknown as Record<string, unknown>;
+          if (typeof record.transcript === 'string' && record.transcript.length > 0) {
+            setUserTranscript(record.transcript);
+            return;
+          }
+          if (typeof record.text === 'string' && record.text.length > 0) {
+            setUserTranscript(record.text);
+            return;
+          }
+          if (typeof record.delta === 'string' && record.delta.length > 0) {
+            appendUserTranscriptDelta(record.delta);
+            return;
+          }
+          if (record.transcription && typeof record.transcription === 'object') {
+            const t = record.transcription as Record<string, unknown>;
+            if (typeof t.text === 'string' && t.text.length > 0) {
+              setUserTranscript(t.text);
+              return;
+            }
+            if (typeof t.transcript === 'string' && t.transcript.length > 0) {
+              setUserTranscript(t.transcript);
+              return;
+            }
+          }
+        }
       }
     },
-    [appendTranscriptDelta],
+    [appendTranscriptDelta, appendUserTranscriptDelta, setUserTranscript],
   );
 
   const connect = useCallback(async () => {
@@ -89,6 +235,7 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
     }
 
     resetTranscript();
+    resetUserTranscript();
 
     const client = new RealtimeClient({
       onConnectionStateChange: (state) => {
@@ -111,7 +258,7 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
         options.onError?.('マイク権限が拒否されました。ブラウザの設定から許可してください。');
       },
       onError: (err) => {
-        options.onError?.(err.message || 'Realtime接続でエラーが発生しました');
+        options.onError?.(formatRealtimeError(err));
       },
     });
 
@@ -133,9 +280,9 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
       clientRef.current = null;
       setConnectionState('error');
       options.onConnectionChange?.(false);
-      options.onError?.('Realtime接続に失敗しました。環境変数/ネットワーク設定をご確認ください。');
+      options.onError?.(formatRealtimeError(error));
     }
-  }, [options, handleResponse, handleTranscript, resetTranscript]);
+  }, [options, handleResponse, handleTranscript, resetTranscript, resetUserTranscript]);
 
   const disconnect = useCallback(() => {
     if (clientRef.current) {
@@ -149,7 +296,7 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
     setIsTalking(false);
     setLatency(null);
     setConnectionState('idle');
-    options.onConnectionChange?.(false);
+    onConnectionChangeRef.current?.(false);
   }, []);
 
   const startTalking = useCallback(async () => {
@@ -163,12 +310,14 @@ export function useRealtimeSession(options: UseRealtimeSessionOptions) {
     const client = clientRef.current;
     if (!client) return;
 
+    resetUserTranscript();
+
     // ユーザー操作後に音声出力を解除（autoplay対策）
     client.setEnableAudioOutput(true);
     client.setMuted(false);
     client.enableTurnDetection();
     setIsTalking(true);
-  }, [connect]);
+  }, [connect, resetUserTranscript]);
 
   const stopTalking = useCallback(() => {
     const client = clientRef.current;
