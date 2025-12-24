@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Image from 'next/image';
 import VoiceWaveform from './VoiceWaveform';
 
 interface VoiceInterfaceProps {
@@ -11,6 +12,7 @@ interface VoiceInterfaceProps {
   userSubtitle?: string;
   personaName: string;
   personaIcon: string;
+  personaImage?: string;
   isMicSupported: boolean;
   micUnsupportedMessage?: string;
 }
@@ -23,6 +25,7 @@ export default function VoiceInterface({
   userSubtitle,
   personaName,
   personaIcon,
+  personaImage,
   isMicSupported,
   micUnsupportedMessage,
 }: VoiceInterfaceProps) {
@@ -52,15 +55,25 @@ export default function VoiceInterface({
     <div className="flex flex-col items-center gap-8">
       {/* アバター */}
       <div className="relative">
-        <div 
+        <div
           className={`
-            avatar text-6xl
-            ${isSpeaking ? 'speaking' : ''}
+            avatar text-9xl relative overflow-hidden flex items-center justify-center bg-white/10 rounded-full w-[450px] h-[450px]
+            ${isSpeaking ? 'speaking ring-4 ring-[var(--color-primary)]' : ''}
           `}
         >
-          {personaIcon}
+          {personaImage ? (
+            <Image
+              src={personaImage}
+              alt={personaName}
+              fill
+              className="object-cover"
+              priority
+            />
+          ) : (
+            personaIcon
+          )}
         </div>
-        
+
         {/* 話し中インジケーター */}
         {isSpeaking && (
           <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
@@ -115,10 +128,10 @@ export default function VoiceInterface({
           ${micDisabled ? 'opacity-50 cursor-not-allowed' : ''}
         `}
       >
-        <svg 
-          className="w-10 h-10 text-white" 
-          fill="none" 
-          stroke="currentColor" 
+        <svg
+          className="w-10 h-10 text-white"
+          fill="none"
+          stroke="currentColor"
           viewBox="0 0 24 24"
         >
           {isRecording ? (
@@ -126,11 +139,11 @@ export default function VoiceInterface({
             <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
           ) : (
             // マイクアイコン
-            <path 
-              strokeLinecap="round" 
-              strokeLinejoin="round" 
-              strokeWidth={2} 
-              d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" 
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
             />
           )}
         </svg>

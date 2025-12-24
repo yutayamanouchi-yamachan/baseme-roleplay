@@ -16,7 +16,7 @@ export default function RoleplayPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const micSupport = getMicrophoneSupport();
-  
+
   const scenario = useSessionStore((state) => state.scenario);
   const persona = useSessionStore((state) => state.persona);
   const salesPersona = useSessionStore((state) => state.salesPersona);
@@ -24,7 +24,7 @@ export default function RoleplayPage() {
   const setEvaluationResult = useSessionStore((state) => state.setEvaluationResult);
   const conversationLog = useSessionStore((state) => state.conversationLog);
   const setIsConnectedInStore = useSessionStore((state) => state.setIsConnected);
-  
+
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const assistantFinalizeTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastCommittedAssistantTextRef = useRef<string>('');
@@ -280,9 +280,8 @@ export default function RoleplayPage() {
           {/* 接続ステータス */}
           <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-full bg-white/10">
             <span
-              className={`w-2 h-2 rounded-full ${
-                isConnected ? 'bg-green-400' : isConnecting ? 'bg-yellow-400 animate-pulse' : 'bg-white/30'
-              }`}
+              className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400' : isConnecting ? 'bg-yellow-400 animate-pulse' : 'bg-white/30'
+                }`}
             />
             <span className="text-xs text-white/60">
               {isConnected ? '接続済み' : isConnecting ? '接続中...' : '未接続'}
@@ -293,7 +292,7 @@ export default function RoleplayPage() {
             <p className="text-xs text-white/40">{scenario.name}</p>
             <p className="text-sm text-white/70">{persona.displayName}</p>
           </div>
-          
+
           {/* 終了ボタン */}
           <button
             onClick={handleEndSession}
@@ -343,6 +342,7 @@ export default function RoleplayPage() {
           userSubtitle={isTalking ? currentUserSubtitle : ''}
           personaName={`${persona.displayName}（顧客役）`}
           personaIcon={persona.icon}
+          personaImage={persona.image}
           isMicSupported={micSupport.supported}
           micUnsupportedMessage={micSupport.supported ? undefined : micSupport.message}
         />

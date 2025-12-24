@@ -28,6 +28,7 @@ export interface Persona {
   attitude: string;
   speechStyle: string;
   icon: string;
+  image?: string;
   systemPrompt: string;
 }
 
