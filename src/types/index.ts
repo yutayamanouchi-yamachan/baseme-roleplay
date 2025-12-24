@@ -10,7 +10,13 @@ export interface Scenario {
 }
 
 // ペルソナタイプ
-export type PersonaType = 'positive' | 'cautious' | 'busy';
+export type PersonaType =
+  | 'positive'
+  | 'cautious'
+  | 'busy'
+  | 'insulting'
+  | 'rude'
+  | 'impatient';
 
 export interface Persona {
   id: PersonaType;
